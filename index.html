@@ -560,6 +560,14 @@
                 </div>
             </div>
 
+            <!-- Highlight Reminder Note -->
+            <div class="bg-amber-50 border border-amber-300 text-amber-900 px-4 py-2.5 rounded-xl mb-4 text-xs flex items-center space-x-2">
+                <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+                <span>
+                    <strong>Highlighted Rows:</strong> Responses with <strong>"Yes"</strong> on gaming habit / executive function training (Q12) are highlighted in amber to remind you to open their report and check frequency details (does not affect eligibility rating).
+                </span>
+            </div>
+
             <!-- Management Tools Bar -->
             <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 text-xs">
                 <div class="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
@@ -702,6 +710,7 @@
             lang: 'zh',
             demographics: { name: '', age: '', email: '', gender: '', phone: '', education: '' },
             eligibility: {},
+            gamingOrTrainingFrequency: '',
             neckPainStatus: {
                 hasPain: false,
                 diagnosedCause: '',
@@ -713,6 +722,19 @@
             },
             ndi: {},
             pcs: {}
+        };
+
+        const GAMING_TRAINING_FREQ_OPTIONS = {
+            zh: [
+                "偶爾(每月數次)",
+                "間中(每週數次)",
+                "經常 (每日)"
+            ],
+            en: [
+                "Occasionally (a few times a month)",
+                "Sometimes (a few times a week)",
+                "Frequently (daily)"
+            ]
         };
 
         const I18N_TEXT = {
@@ -736,6 +758,7 @@
                 edu_degree: '學士或以上',
                 sec2_title: '資格篩查',
                 sec2_subtitle: '請根據您的狀況，針對以下項目選擇「是」或「否」。',
+                s2_q12_freq_prompt: '請問您參與遊玩電子遊戲或進行執行功能訓練的頻率為何？',
                 sec3_title: '頸痛狀況評估',
                 s3_initial_q: '你在過去6個月內有否感到頸痛？',
                 opt_yes: '有',
@@ -780,6 +803,7 @@
                 edu_degree: 'Degree or above',
                 sec2_title: 'Eligibility Screening',
                 sec2_subtitle: 'Please answer Yes or No for each statement below.',
+                s2_q12_freq_prompt: 'How often do you participate in playing video games or executive function training activities?',
                 sec3_title: 'Neck Pain Assessment',
                 s3_initial_q: 'Do you experience any neck pain in past 6 months?',
                 opt_yes: 'Yes',
@@ -984,7 +1008,7 @@
         }
 
         /**
-         * 1) General Eligibility Screening Evaluation
+         * 1) General Eligibility Screening Evaluation (unchanged logic)
          */
         function evaluateEligibilityScreening(eligibility) {
             if (!eligibility) return { eligible: false, details: [] };
@@ -1033,14 +1057,6 @@
 
         /**
          * 3) Neck Pain Group Screening Evaluation
-         * Criteria required:
-         *  - No diagnosed specific cause (c1)
-         *  - Duration > 3 months (c2)
-         *  - Screen exacerbated (c3)
-         *  - Pain intensity > 3 (c4)
-         *  - No co-existing conditions (c5)
-         *  - NDI Score > 10 / 52 (c6_ndiGt10)
-         *  - PCS Score < 30 / 52 (c7_pcsLt30)
          */
         function evaluateNeckPainGroupEligibility(neckPainStatus, ndiObj, pcsObj) {
             if (!neckPainStatus) return { eligible: false };
@@ -1054,7 +1070,6 @@
             const ndiScore = calculateNDIScore(ndiObj);
             const pcsScore = calculatePCSScore(pcsObj);
 
-            // Updated criteria: NDI > 10/52 and PCS < 30/52
             const c6_ndiGt10 = ndiScore > 10;
             const c7_pcsLt30 = pcsScore < 30;
 
@@ -1180,7 +1195,6 @@
 
         function startQuestionnaire() {
             hideValidationBanner();
-            // 檢查參與者是否已同意條款
             const consentCheckbox = document.getElementById('consentAgreementCheckbox');
             if (!consentCheckbox || !consentCheckbox.checked) {
                 showValidationBanner(selectedLang === 'zh' ? '請先閱讀並勾選同意提供個人資料與私隱條款，方可開始填寫問卷。' : 'Please read and check the agreement to provide personal information before starting the questionnaire.');
@@ -1211,28 +1225,69 @@
             `).join('');
         }
 
+        function toggleGamingTrainingExtra(answerVal) {
+            const freqBox = document.getElementById('s2_q12_freq_box');
+            if (!freqBox) return;
+
+            if (answerVal === 'Yes') {
+                freqBox.classList.remove('hidden');
+            } else {
+                freqBox.classList.add('hidden');
+                document.querySelectorAll('input[name="s2_q12_freq"]').forEach(el => {
+                    el.checked = false;
+                });
+                formData.gamingOrTrainingFrequency = '';
+            }
+        }
+
         function renderSection2Questions() {
             const container = document.getElementById('s2QuestionsList');
             const statements = ELIGIBILITY_STATEMENTS[selectedLang];
+            const freqOptions = GAMING_TRAINING_FREQ_OPTIONS[selectedLang];
+            const promptText = I18N_TEXT[selectedLang].s2_q12_freq_prompt;
 
-            container.innerHTML = statements.map((stmt, idx) => `
-                <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-                    <div class="text-sm font-medium text-slate-800 flex items-start space-x-2">
-                        <span class="font-bold text-polyu-800">${idx + 1}.</span>
-                        <span>${stmt}</span>
+            container.innerHTML = statements.map((stmt, idx) => {
+                const isLastQuestion = idx === statements.length - 1;
+                const onChangeAttr = isLastQuestion ? `onchange="toggleGamingTrainingExtra(this.value)"` : '';
+
+                const extraFreqHtml = isLastQuestion ? `
+                    <div id="s2_q12_freq_box" class="hidden mt-3 pt-3 border-t border-amber-200 bg-amber-50/80 p-3.5 rounded-lg">
+                        <p class="text-xs sm:text-sm font-bold text-amber-950 mb-2.5">
+                            ${promptText} <span class="text-rose-600">*</span>
+                        </p>
+                        <div class="flex flex-col sm:flex-row flex-wrap gap-2.5 text-xs font-semibold">
+                            ${freqOptions.map((opt, optIdx) => `
+                                <label class="flex items-center space-x-2 cursor-pointer bg-white px-3.5 py-2 border border-amber-300 rounded-lg hover:border-polyu-800 transition">
+                                    <input type="radio" id="s2_q12_freq_${optIdx}" name="s2_q12_freq" value="${opt}" class="accent-polyu-800">
+                                    <span class="text-slate-800">${opt}</span>
+                                </label>
+                            `).join('')}
+                        </div>
                     </div>
-                    <div class="flex items-center space-x-3 shrink-0 ml-6 sm:ml-0">
-                        <label class="flex items-center space-x-1 cursor-pointer bg-white px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:border-polyu-800">
-                            <input type="radio" name="s2_q_${idx}" value="Yes" class="accent-polyu-800">
-                            <span>${selectedLang === 'zh' ? '是' : 'Yes'}</span>
-                        </label>
-                        <label class="flex items-center space-x-1 cursor-pointer bg-white px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:border-polyu-800">
-                            <input type="radio" name="s2_q_${idx}" value="No" class="accent-polyu-800">
-                            <span>${selectedLang === 'zh' ? '否' : 'No'}</span>
-                        </label>
+                ` : '';
+
+                return `
+                    <div class="p-4 bg-slate-50 rounded-xl border border-slate-200 ${isLastQuestion ? 'flex flex-col gap-2' : 'flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3'}">
+                        <div class="${isLastQuestion ? 'flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 w-full' : 'contents'}">
+                            <div class="text-sm font-medium text-slate-800 flex items-start space-x-2">
+                                <span class="font-bold text-polyu-800">${idx + 1}.</span>
+                                <span>${stmt}</span>
+                            </div>
+                            <div class="flex items-center space-x-3 shrink-0 ml-6 sm:ml-0">
+                                <label class="flex items-center space-x-1 cursor-pointer bg-white px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:border-polyu-800">
+                                    <input type="radio" name="s2_q_${idx}" value="Yes" ${onChangeAttr} class="accent-polyu-800">
+                                    <span>${selectedLang === 'zh' ? '是' : 'Yes'}</span>
+                                </label>
+                                <label class="flex items-center space-x-1 cursor-pointer bg-white px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-semibold hover:border-polyu-800">
+                                    <input type="radio" name="s2_q_${idx}" value="No" ${onChangeAttr} class="accent-polyu-800">
+                                    <span>${selectedLang === 'zh' ? '否' : 'No'}</span>
+                                </label>
+                            </div>
+                        </div>
+                        ${extraFreqHtml}
                     </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
         }
 
         function renderSection3Questions() {
@@ -1466,6 +1521,23 @@
                     }
                     responses[`Q${i + 1}`] = sel.value;
                 }
+
+                const q12Ans = responses['Q12'];
+                if (isYes(q12Ans)) {
+                    const freqSel = document.querySelector('input[name="s2_q12_freq"]:checked');
+                    if (!freqSel) {
+                        showValidationBanner(
+                            selectedLang === 'zh'
+                                ? '您於第 12 題選擇了「是」，請選擇參與遊玩電子遊戲或執行功能訓練的頻率。'
+                                : 'You answered "Yes" to Question 12; please select how often you participate in video games or executive function training.'
+                        );
+                        return;
+                    }
+                    formData.gamingOrTrainingFrequency = freqSel.value;
+                } else {
+                    formData.gamingOrTrainingFrequency = 'N/A';
+                }
+
                 formData.eligibility = responses;
                 goToSection(3);
 
@@ -1550,10 +1622,8 @@
             }
 
             formData.timestamp = new Date().toLocaleString('zh-HK');
-            // Unique client-generated respondent code avoids a second write that anonymous users must not be allowed to perform.
             formData.id = 'R-' + Date.now().toString().slice(-8);
             try {
-                // Anonymous visitors may submit responses, but database policies do not allow them to read them.
                 const { error: insertError } = await supabaseClient
                     .from('responses')
                     .insert({ respondent_id: formData.id, submitted_at: new Date().toISOString(), data: formData });
@@ -1575,6 +1645,7 @@
                 lang: selectedLang,
                 demographics: { name: '', age: '', email: '', education: '' },
                 eligibility: {},
+                gamingOrTrainingFrequency: '',
                 neckPainStatus: {},
                 ndi: {},
                 pcs: {}
@@ -1663,6 +1734,14 @@
         
             return sorted;
         }
+
+        /**
+         * Highlights dashboard rows where Q12 ("有遊玩電子遊戲的習慣或最近有進行執行功能的訓練。") is Yes
+         * without altering eligibility calculation.
+         */
+        function hasGamingOrTrainingYes(item) {
+            return isYes(item?.eligibility?.Q12);
+        }
         
         async function renderOperatorTable() {
             const tbody = document.getElementById('responsesTableBody');
@@ -1710,6 +1789,11 @@
                     const evalRes = evaluateParticipant(item);
                     if (evalRes.overallEligible) eligibleCount++;
 
+                    const flaggedQ12 = hasGamingOrTrainingYes(item);
+                    const freqLabel = item.gamingOrTrainingFrequency && item.gamingOrTrainingFrequency !== 'N/A'
+                        ? item.gamingOrTrainingFrequency
+                        : 'Not specified';
+
                     const genBadge = evalRes.genEval.eligible 
                         ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">Eligible</span>`
                         : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">Ineligible</span>`;
@@ -1730,9 +1814,17 @@
                         : rawGender.toLowerCase().includes('female')
                             ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-pink-50 text-pink-700 border border-pink-200">Female</span>`
                             : `<span class="text-slate-400">N/A</span>`;
+
+                    const q12ReminderBadge = flaggedQ12
+                        ? `<button type="button" onclick="openDetailModal(${index})" title="Click to view Q12 gaming/training frequency details" class="mt-1 inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-200 text-amber-950 border border-amber-400 hover:bg-amber-300 transition">
+                               <i class="fa-solid fa-eye mr-1 text-amber-800"></i>Q12 Yes (${freqLabel}) — Check Detail
+                           </button>`
+                        : '';
                                         
                     const row = document.createElement('tr');
-                    row.className = 'hover:bg-slate-50 transition';
+                    row.className = flaggedQ12
+                        ? 'bg-amber-50/90 hover:bg-amber-100/80 border-l-4 border-l-amber-500 transition'
+                        : 'hover:bg-slate-50 transition';
                     row.innerHTML = `
                         <td class="p-3">
                             <div class="font-bold text-slate-900">#${item.id}</div>
@@ -1741,6 +1833,7 @@
                         <td class="p-3">
                             <div class="font-semibold text-slate-800">${item.demographics.name}</div>
                             <div class="text-[10px] text-slate-500">${item.demographics.email}</div>
+                            ${q12ReminderBadge}
                         </td>
                         <td class="p-3">${genderBadge}</td>
                         <td class="p-3 font-medium text-slate-700">${item.demographics.age}</td>
@@ -1749,7 +1842,7 @@
                         <td class="p-3">${groupBadge}</td>
                         <td class="p-3">${overallBadge}</td>
                         <td class="p-3 text-right space-x-1">
-                            <button onclick="openDetailModal(${index})" class="bg-polyu-800 hover:bg-polyu-900 text-white px-2.5 py-1 rounded text-xs font-semibold shadow-xs transition">
+                            <button onclick="openDetailModal(${index})" class="${flaggedQ12 ? 'bg-amber-600 hover:bg-amber-700 ring-2 ring-amber-300' : 'bg-polyu-800 hover:bg-polyu-900'} text-white px-2.5 py-1 rounded text-xs font-semibold shadow-xs transition">
                                 <i class="fa-solid fa-file-lines mr-1"></i>View Report
                             </button>
                             <button onclick="deleteSubmission(${index})" class="text-slate-400 hover:text-rose-600 px-1.5 py-1 transition" title="Delete">
@@ -1782,12 +1875,6 @@
 
         /**
          * Participant Detail Report View ("View Report")
-         * Displays:
-         *  - Personal Demographics
-         *  - Eligibility Screening Details (12 items)
-         *  - Group Specific Screening Results (including NDI > 10/52 and PCS < 30/52)
-         *  - Answer for every question in NDI (10 Sections)
-         *  - Answer for every question in PCS (13 Items)
          */
         function openDetailModal(index) {
             const item = currentResponses[index];
@@ -1828,9 +1915,10 @@
                 </div>
             `;
 
-            // Section 2: General Eligibility Screening Details (12 Items)
-            const statements = ELIGIBILITY_STATEMENTS[lang] || ELIGIBILITY_STATEMENTS['zh'];
+            // Section 2: General Eligibility Screening Details (12 Items + Q12 Frequency)
             const descriptions = ELIGIBILITY_DESCRIPTIONS[lang] || ELIGIBILITY_DESCRIPTIONS['zh'];
+            const q12AnsweredYes = isYes(item.eligibility?.Q12);
+            const q12FreqValue = item.gamingOrTrainingFrequency || (q12AnsweredYes ? 'Not recorded' : 'N/A (Answered No)');
             
             let eligRows = '';
             for (let i = 1; i <= 12; i++) {
@@ -1856,6 +1944,21 @@
                         <td class="py-1.5 px-2 text-right">${passBadge}</td>
                     </tr>
                 `;
+
+                if (i === 12) {
+                    eligRows += `
+                        <tr class="border-b border-amber-200 ${q12AnsweredYes ? 'bg-amber-50' : 'bg-slate-100/60'}">
+                            <td class="py-2 px-2 font-semibold text-amber-950" colspan="2">
+                                <i class="fa-solid fa-gamepad mr-1.5 text-amber-700"></i>
+                                Q12 Follow-up — Video Gaming / EF Training Frequency (遊玩電子遊戲或執行功能訓練頻率):
+                                <span class="ml-1 font-bold underline">${q12FreqValue}</span>
+                            </td>
+                            <td class="py-2 px-2 text-right">
+                                <span class="text-[10px] font-semibold bg-white text-slate-600 px-2 py-0.5 rounded border border-slate-300">Info Only (No Eligibility Impact)</span>
+                            </td>
+                        </tr>
+                    `;
+                }
             }
 
             const genScreeningHtml = `
@@ -1889,7 +1992,6 @@
                 const c4 = g.c4_painScoreGt3 ? `<span class="text-emerald-700 font-bold">PASS (Intensity: ${item.neckPainStatus.intensity}/10 > 3)</span>` : `<span class="text-rose-700 font-bold">FAIL (Intensity: ${item.neckPainStatus.intensity}/10 ≤ 3)</span>`;
                 const c5 = g.c5_noCoexisting ? '<span class="text-emerald-700 font-bold">PASS (No co-existing conditions)</span>' : '<span class="text-rose-700 font-bold">FAIL (Has co-existing conditions)</span>';
                 
-                // Explicit NDI > 10/52 and PCS < 30/52 details
                 const c6 = g.c6_ndiGt10 ? `<span class="text-emerald-700 font-bold">PASS (Score: ${g.ndiScore} / 50 > 10/52)</span>` : `<span class="text-rose-700 font-bold">FAIL (Score: ${g.ndiScore} / 50 ≤ 10/52)</span>`;
                 const c7 = g.c7_pcsLt30 ? `<span class="text-emerald-700 font-bold">PASS (Score: ${g.pcsScore} / 52 < 30/52)</span>` : `<span class="text-rose-700 font-bold">FAIL (Score: ${g.pcsScore} / 52 ≥ 30/52)</span>`;
 
@@ -2037,7 +2139,6 @@
                 `;
             }
 
-            // Combine all sections into Detail Modal Content
             container.innerHTML = `
                 ${overallBadge}
                 ${demographicsHtml}
@@ -2085,8 +2186,8 @@
                     'Submission Timestamp': item.timestamp,
                     'Name': item.demographics.name,
                     'Age': item.demographics.age,
-                    'Gender': item.demographics.gender || 'N/A',     // 
-                    'Phone Number': item.demographics.phone || 'N/A', // 
+                    'Gender': item.demographics.gender || 'N/A',
+                    'Phone Number': item.demographics.phone || 'N/A',
                     'Email': item.demographics.email,
                     'Education': item.demographics.education,
                     'Group': item.neckPainStatus?.hasPain ? 'Neck Pain Group' : 'Healthy Control Group',
@@ -2101,12 +2202,11 @@
                     'PCS Criterion (<30/52)': item.neckPainStatus?.hasPain ? (pcsTotal < 30 ? 'PASS' : 'FAIL') : 'N/A'
                 };
 
-                // Add General Screening Q1-12
                 for (let i = 1; i <= 12; i++) {
                     row[`Gen_Screening_Q${i}`] = item.eligibility[`Q${i}`] || 'N/A';
                 }
+                row['Q12_Gaming_EF_Frequency'] = item.gamingOrTrainingFrequency || 'N/A';
 
-                // Add NDI Sec 1-10
                 if (item.neckPainStatus?.hasPain) {
                     for (let i = 1; i <= 10; i++) {
                         row[`NDI_Sec_${i}`] = item.ndi[`Sec_${i}`] !== undefined ? item.ndi[`Sec_${i}`] : 'N/A';
